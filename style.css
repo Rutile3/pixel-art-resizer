@@ -29,10 +29,11 @@ body {
 }
 
 .preview {
+    --preview-height: max(10rem, 45vh);
     display: grid;
     place-items: center;
     min-height: 10rem;
-    max-height: 45vh;
+    max-height: var(--preview-height);
     overflow: auto;
     border: 1px solid #dee2e6;
     border-radius: .375rem;
@@ -40,6 +41,16 @@ body {
 
 .preview canvas {
     image-rendering: pixelated;
+}
+
+.preview.fit {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.preview.fit canvas {
+    /* 上下の枠線を除いた範囲に収め、原寸より大きくしない。 */
+    max-width: 100%;
+    max-height: calc(var(--preview-height) - 2px);
 }
 
 .preview.ichimatsu {

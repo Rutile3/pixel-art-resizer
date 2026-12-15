@@ -15,6 +15,7 @@
     const quality = byId("quality");
     const download = byId("download");
     const ichimatsuToggle = byId("ichimatsuToggle");
+    const fitPreview = byId("fitPreview");
     const meta = byId("meta");
     const loadError = byId("loadError");
     const error = byId("error");
@@ -126,10 +127,11 @@
         }
     }
 
-    /** 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。 */
-    function syncCheckerboard() {
+    /** 保存用の画素を変えず、入力・出力のプレビュー枠に表示設定を反映する。 */
+    function syncPreviewSettings() {
         document.querySelectorAll(".preview").forEach(panel => {
             panel.classList.toggle("ichimatsu", ichimatsuToggle.checked);
+            panel.classList.toggle("fit", fitPreview.checked);
         });
     }
 
@@ -189,11 +191,14 @@
             updatePreview();
         });
     });
-    ichimatsuToggle.addEventListener("change", syncCheckerboard);
+    ichimatsuToggle.addEventListener("change", syncPreviewSettings);
+    document.querySelectorAll('input[name="previewMode"]').forEach(option => {
+        option.addEventListener("change", syncPreviewSettings);
+    });
     format.addEventListener("change", syncQuality);
     download.addEventListener("click", downloadImage);
 
     // 初期表示を各設定の状態に合わせる。
-    syncCheckerboard();
+    syncPreviewSettings();
     syncQuality();
 })();

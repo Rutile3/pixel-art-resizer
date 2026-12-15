@@ -96,6 +96,12 @@
                         </div>
                     </div>
                     <div class="card-body">
+                        <div class="btn-group btn-group-sm mb-2" role="group" aria-label="入出力のプレビュー表示">
+                            <input class="btn-check" type="radio" name="previewMode" id="actualSize" checked>
+                            <label class="btn btn-outline-primary" for="actualSize">原寸表示</label>
+                            <input class="btn-check" type="radio" name="previewMode" id="fitPreview">
+                            <label class="btn btn-outline-primary" for="fitPreview">全体表示</label>
+                        </div>
                         <p id="meta" class="small text-secondary" role="status">画像を読み込むと、ここにサイズが表示されます。</p>
                         <h3 class="fs-6">入力</h3>
                         <div class="preview mb-3"><canvas id="src" hidden></canvas></div>
