@@ -3,6 +3,7 @@
 (() => {
     const MAX_INPUT_SIZE = 2048;
     const MAX_OUTPUT_SIZE = 4096;
+    const DOWNLOAD_URL_REVOKE_DELAY_MS = 1500;
 
     const byId = id => document.getElementById(id);
     const file = byId("file");
@@ -21,10 +22,37 @@
     let pending = null;
 
     /**
-     * 入力画像を現在の倍率で描画し、出力サイズと保存ボタンの状態を更新する。
-     * 読み込み中や倍率・サイズが不正な場合は、前回の出力を保存できないようにする。
+     * 入力寸法と倍率から、出力寸法または保存できない理由を返す。
+     * @param {number} inputWidth 入力画像の幅（px）
+     * @param {number} inputHeight 入力画像の高さ（px）
+     * @param {number} factor 拡大倍率
+     * @returns {{width: number, height: number} | {error: string}}
      */
-    function draw() {
+    function calculateOutputSize(inputWidth, inputHeight, factor) {
+        if (!Number.isInteger(factor) || factor < 1) {
+            return { error: "倍率には1以上の整数を入力してください。" };
+        }
+        const width = inputWidth * factor;
+        const height = inputHeight * factor;
+        if (Math.max(width, height) > MAX_OUTPUT_SIZE) {
+            const maxScale = Math.floor(MAX_OUTPUT_SIZE / Math.max(inputWidth, inputHeight));
+            const limit = MAX_OUTPUT_SIZE.toLocaleString("ja-JP");
+            return { error: `出力の幅と高さの上限は各 ${limit} px です。倍率を ${maxScale} 倍以下に下げてください。` };
+        }
+        return { width, height };
+    }
+
+    function drawPreview(width, height) {
+        dst.width = width;
+        dst.height = height;
+        const ctx = dst.getContext("2d");
+        // Canvas のサイズ変更で描画設定が初期化されるため、毎回ここで補間を無効にする。
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(src, 0, 0, width, height);
+    }
+
+    /** 出力をいったん無効にし、有効なプレビューを描画できた場合だけ保存を許可する。 */
+    function updatePreview() {
         error.textContent = "";
         download.disabled = true;
         dst.hidden = true;
@@ -32,24 +60,14 @@
         if (src.hidden || pending) return;
 
         const factor = scale.valueAsNumber;
-        const width = src.width * factor;
-        const height = src.height * factor;
+        const size = calculateOutputSize(src.width, src.height, factor);
         meta.textContent = `入力 ${src.width} × ${src.height} px`;
-        if (!scale.validity.valid) {
-            error.textContent = "倍率には1以上の整数を入力してください。";
+        if ("error" in size) {
+            error.textContent = size.error;
             return;
         }
-        if (Math.max(width, height) > MAX_OUTPUT_SIZE) {
-            const maxScale = Math.floor(MAX_OUTPUT_SIZE / Math.max(src.width, src.height));
-            error.textContent = `出力の幅と高さの上限は各 ${MAX_OUTPUT_SIZE.toLocaleString("ja-JP")} px です。倍率を ${maxScale} 倍以下に下げてください。`;
-            return;
-        }
-        dst.width = width;
-        dst.height = height;
-        const ctx = dst.getContext("2d");
-        // Canvas のサイズ変更で描画設定が初期化されるため、毎回ここで補間を無効にする。
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(src, 0, 0, width, height);
+        const { width, height } = size;
+        drawPreview(width, height);
         dst.hidden = false;
         meta.textContent += ` → 出力 ${width} × ${height} px（×${factor}）`;
         download.disabled = false;
@@ -58,7 +76,7 @@
     function showLoadError(message) {
         pending = null;
         // 保持した画像と現在の倍率で保存可否を再判定し、出力側の警告も残す。
-        draw();
+        updatePreview();
         if (src.hidden) {
             meta.textContent = "画像を選択してください。";
         } else {
@@ -98,7 +116,7 @@
             imageName = input.name.replace(/\.[^.]+$/, "") || "image";
             byId("filename").textContent = input.name;
             pending = null;
-            draw();
+            updatePreview();
         } catch {
             if (pending !== image) return;
             showLoadError("画像を読み込めませんでした。ファイルの形式や破損の有無を確認し、別の画像を選んでください。");
@@ -107,6 +125,31 @@
         }
     }
 
+    function syncQuality() {
+        quality.disabled = format.value !== "image/webp";
+    }
+
+    /** 出力画像を保存する。変換中に設定が変わっても保存名と形式が一致するようにする。 */
+    function downloadImage() {
+        if (!quality.disabled && !quality.reportValidity()) return;
+        error.textContent = "";
+        const type = format.value;
+        const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
+        dst.toBlob(blob => {
+            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
+            if (!blob || blob.type !== type) {
+                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
+                return;
+            }
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_REVOKE_DELAY_MS);
+        }, type, quality.valueAsNumber);
+    }
+
+    // イベント登録
     drop.addEventListener("click", () => file.click());
     file.addEventListener("change", () => {
         loadImage(file.files[0]);
@@ -131,11 +174,11 @@
         }
     });
 
-    scale.addEventListener("input", draw);
+    scale.addEventListener("input", updatePreview);
     document.querySelectorAll("[data-scale]").forEach(button => {
         button.addEventListener("click", () => {
             scale.value = button.dataset.scale;
-            draw();
+            updatePreview();
         });
     });
     // 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。
@@ -145,28 +188,9 @@
         });
     });
 
-    function syncQuality() {
-        quality.disabled = format.value !== "image/webp";
-    }
     format.addEventListener("change", syncQuality);
-    syncQuality();
+    download.addEventListener("click", downloadImage);
 
-    download.addEventListener("click", () => {
-        if (!quality.disabled && !quality.reportValidity()) return;
-        error.textContent = "";
-        const type = format.value;
-        const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
-        dst.toBlob(blob => {
-            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
-            if (!blob || blob.type !== type) {
-                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
-                return;
-            }
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(blob);
-            link.download = name;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 1500);
-        }, type, quality.valueAsNumber);
-    });
+    // 初期表示を選択中の出力形式に合わせる。
+    syncQuality();
 })();
