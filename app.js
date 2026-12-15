@@ -1,6 +1,9 @@
 "use strict";
 
 (() => {
+    const MAX_INPUT_SIZE = 2048;
+    const MAX_OUTPUT_SIZE = 4096;
+
     const byId = id => document.getElementById(id);
     const file = byId("file");
     const drop = byId("drop");
@@ -35,9 +38,9 @@
             error.textContent = "倍率には1以上の整数を入力してください。";
             return;
         }
-        // 巨大な Canvas の確保を避ける。
-        if (Math.max(width, height) > 16384 || width * height > 33554432) {
-            error.textContent = "出力サイズが大きすぎます。倍率を下げるか、小さい画像を選んでください。";
+        if (Math.max(width, height) > MAX_OUTPUT_SIZE) {
+            const maxScale = Math.floor(MAX_OUTPUT_SIZE / Math.max(src.width, src.height));
+            error.textContent = `出力の幅と高さの上限は各 ${MAX_OUTPUT_SIZE.toLocaleString("ja-JP")} px です。倍率を ${maxScale} 倍以下に下げてください。`;
             return;
         }
         dst.width = width;
@@ -49,6 +52,13 @@
         dst.hidden = false;
         meta.textContent += ` → 出力 ${width} × ${height} px（×${factor}）`;
         download.disabled = false;
+    }
+
+    function showLoadError(message) {
+        pending = null;
+        draw();
+        if (src.hidden) meta.textContent = "画像を選択してください。";
+        error.textContent = message;
     }
 
     /**
@@ -70,6 +80,10 @@
             image.src = url;
             await image.decode();
             if (pending !== image) return;
+            if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_INPUT_SIZE) {
+                showLoadError(`幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
+                return;
+            }
             src.width = image.naturalWidth;
             src.height = image.naturalHeight;
             src.getContext("2d").drawImage(image, 0, 0);
@@ -80,10 +94,7 @@
             draw();
         } catch {
             if (pending !== image) return;
-            pending = null;
-            draw();
-            if (src.hidden) meta.textContent = "画像を選択してください。";
-            error.textContent = "画像を読み込めませんでした。別のファイルを選択してください。";
+            showLoadError("画像を読み込めませんでした。別のファイルを選択してください。");
         } finally {
             URL.revokeObjectURL(url);
         }
