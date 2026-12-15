@@ -13,8 +13,13 @@
     const meta = byId("meta");
     const error = byId("error");
     let imageName = "";
+    /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
     let pending = null;
 
+    /**
+     * 入力画像を現在の倍率で描画し、出力サイズと保存ボタンの状態を更新する。
+     * 読み込み中や倍率・サイズが不正な場合は、前回の出力を保存できないようにする。
+     */
     function draw() {
         error.textContent = "";
         download.disabled = true;
@@ -38,6 +43,7 @@
         dst.width = width;
         dst.height = height;
         const ctx = dst.getContext("2d");
+        // Canvas のサイズ変更で描画設定が初期化されるため、毎回ここで補間を無効にする。
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(src, 0, 0, width, height);
         dst.hidden = false;
@@ -45,6 +51,13 @@
         download.disabled = false;
     }
 
+    /**
+     * 画像を読み込んで入力用 Canvas に描画し、拡大プレビューを更新する。
+     * 連続で画像を選択した場合は、最後に選択した画像の結果だけを反映する。
+     *
+     * @param {File|undefined} input 選択、ドロップ、貼り付けで取得した画像。未指定の場合は何もしない。
+     * @returns {Promise<void>} 読み込み結果の処理が終わると完了する。
+     */
     async function loadImage(input) {
         if (!input) return;
         const image = new Image();
@@ -79,6 +92,7 @@
     drop.addEventListener("click", () => file.click());
     file.addEventListener("change", () => {
         loadImage(file.files[0]);
+        // 同じファイルを再選択したときにも change イベントが発生するようにする。
         file.value = "";
     });
     drop.addEventListener("dragover", event => {
@@ -106,6 +120,7 @@
             draw();
         });
     });
+    // 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。
     byId("ichimatsuToggle").addEventListener("change", event => {
         document.querySelectorAll(".preview").forEach(panel => {
             panel.classList.toggle("ichimatsu", event.target.checked);
@@ -124,6 +139,7 @@
         const type = format.value;
         const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
         dst.toBlob(blob => {
+            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
             if (!blob || blob.type !== type) {
                 error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
                 return;
