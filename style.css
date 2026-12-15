@@ -1,0 +1,47 @@
+:root {
+    --brand: rgba(219, 169, 39, .8);
+}
+
+.bg-brand {
+    background: var(--brand);
+}
+
+.avatar {
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+}
+
+body {
+    background: #efefef;
+}
+
+.drop {
+    border: 2px dashed #adb5bd;
+    background: #f8f9fa;
+    color: #495057;
+}
+
+.drop:hover,
+.drop.drag {
+    border-color: #0d6efd;
+    background: #eef5ff;
+}
+
+.preview {
+    display: grid;
+    place-items: center;
+    min-height: 10rem;
+    max-height: 45vh;
+    overflow: auto;
+    border: 1px solid #dee2e6;
+    border-radius: .375rem;
+}
+
+.preview canvas {
+    image-rendering: pixelated;
+}
+
+.preview.ichimatsu {
+    background: conic-gradient(#ddd 25%, white 0 50%, #ddd 0 75%, white 0) 0 0 / 16px 16px;
+}

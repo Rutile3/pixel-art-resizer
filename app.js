@@ -1,197 +1,154 @@
 "use strict";
 
 (() => {
-    const fileInput = document.getElementById("file");
-    const drop = document.getElementById("drop");
-    const srcCanvas = document.getElementById("src");
-    const dstCanvas = document.getElementById("dst");
-    const scaleInput = document.getElementById("scale");
-    const formatSel = document.getElementById("format");
-    const qualityInput = document.getElementById("quality");
-    const downloadBtn = document.getElementById("download");
-    const meta = document.getElementById("meta");
-    const fit2 = document.getElementById("fit2x");
-    const fit3 = document.getElementById("fit3x");
-    const fit4 = document.getElementById("fit4x");
-    const fit5 = document.getElementById("fit5x");
-    const fit10 = document.getElementById("fit10x");
+    const byId = id => document.getElementById(id);
+    const file = byId("file");
+    const drop = byId("drop");
+    const src = byId("src");
+    const dst = byId("dst");
+    const scale = byId("scale");
+    const format = byId("format");
+    const quality = byId("quality");
+    const download = byId("download");
+    const meta = byId("meta");
+    const error = byId("error");
+    let imageName = "";
+    /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
+    let pending = null;
 
-    let fileName = "image";
-    let srcImg = null;
+    /**
+     * 入力画像を現在の倍率で描画し、出力サイズと保存ボタンの状態を更新する。
+     * 読み込み中や倍率・サイズが不正な場合は、前回の出力を保存できないようにする。
+     */
+    function draw() {
+        error.textContent = "";
+        download.disabled = true;
+        dst.hidden = true;
+        dst.width = 0;
+        if (src.hidden || pending) return;
 
-    const ctxSrc = srcCanvas.getContext("2d");
-    const ctxDst = dstCanvas.getContext("2d");
-
-    // 補間無効（にじみ防止）
-    function disableSmoothing(ctx) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.imageSmoothingQuality = "low";
-    }
-    disableSmoothing(ctxSrc);
-    disableSmoothing(ctxDst);
-
-    function setStatus(w, h, s) {
-        meta.textContent = `入力: ${w}×${h}px / 倍率: ${s} / 出力: ${w * s}×${h * s
-            }px`;
-    }
-
-    function drawDst() {
-        if (!srcImg) return;
-        const s = Math.max(1, Math.floor(Number(scaleInput.value) || 1));
-        scaleInput.value = s;
-
-        const sw = srcImg.width,
-            sh = srcImg.height;
-        srcCanvas.width = sw;
-        srcCanvas.height = sh;
-        ctxSrc.clearRect(0, 0, sw, sh);
-        ctxSrc.drawImage(srcImg, 0, 0);
-
-        dstCanvas.width = sw * s;
-        dstCanvas.height = sh * s;
-        ctxDst.clearRect(0, 0, dstCanvas.width, dstCanvas.height);
-
-        disableSmoothing(ctxDst);
-        // 最近傍で拡大縮小
-        ctxDst.drawImage(srcCanvas, 0, 0, sw, sh, 0, 0, sw * s, sh * s);
-
-        setStatus(sw, sh, s);
-    }
-
-    // ファイル名のサニタイズ
-    function sanitizeName(name) {
-        return (name || "image").replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_");
-    }
-
-    // 画像の読み込み
-    function handleFile(file) {
-        fileName = sanitizeName(file.name);
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-            srcImg = img;
-            drawDst();
-            URL.revokeObjectURL(url);
-        };
-        img.onerror = () => alert("画像の読み込みに失敗しました。");
-        img.src = url;
-    }
-
-    // ファイル選択
-    fileInput.addEventListener("change", (e) => {
-        const f = e.target.files?.[0];
-        if (f) handleFile(f);
-    });
-
-    // クリック/Enter/Spaceでファイル選択
-    drop.addEventListener("click", () => fileInput.click());
-    drop.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            fileInput.click();
-        }
-    });
-
-    // ドラッグ＆ドロップ
-    function prevent(e) {
-        e.preventDefault();
-        e.stopPropagation();
-    }
-    ["dragenter", "dragover", "dragleave", "drop"].forEach((ev) =>
-        drop.addEventListener(ev, prevent)
-    );
-    drop.addEventListener("dragenter", () => drop.classList.add("drag"));
-    drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
-    drop.addEventListener("drop", (e) => {
-        drop.classList.remove("drag");
-        const f = e.dataTransfer.files?.[0];
-        if (f) handleFile(f);
-    });
-
-    // クリップボードからのコピペに対応
-    window.addEventListener("paste", (e) => {
-        const items = [...(e.clipboardData?.items || [])];
-        const it = items.find((i) => i.type?.startsWith("image/"));
-        if (it) {
-            const f = it.getAsFile();
-            if (f) handleFile(f);
-        }
-    });
-
-    // 倍率変更
-    scaleInput.addEventListener("input", drawDst);
-    fit2.addEventListener("click", () => {
-        scaleInput.value = 2;
-        drawDst();
-    });
-    fit3.addEventListener("click", () => {
-        scaleInput.value = 3;
-        drawDst();
-    });
-    fit4.addEventListener("click", () => {
-        scaleInput.value = 4;
-        drawDst();
-    });
-    fit5.addEventListener("click", () => {
-        scaleInput.value = 5;
-        drawDst();
-    });
-    fit10.addEventListener("click", () => {
-        scaleInput.value = 10;
-        drawDst();
-    });
-
-    // 品質(WebP)のON/OFF
-    function syncQualityUI() {
-        const isWebP = formatSel.value === "image/webp";
-        qualityInput.disabled = !isWebP;
-        qualityInput.title = isWebP ? "" : "PNGでは品質設定は無効です";
-    }
-    formatSel.addEventListener("change", syncQualityUI);
-    syncQualityUI();
-
-    // 市松模様背景のON/OFF
-    const ichimatsuToggle = document.getElementById("ichimatsuToggle");
-    ichimatsuToggle?.addEventListener("change", () => {
-        [srcCanvas, dstCanvas].forEach((c) =>
-            c.classList.toggle("ichimatsu", ichimatsuToggle.checked)
-        );
-    });
-
-    // ダウンロードボタン
-    function canvasToBlob(canvas, type, quality) {
-        return new Promise((res, rej) => {
-            canvas.toBlob(
-                (b) => (b ? res(b) : rej(new Error("toBlob失敗"))),
-                type,
-                quality
-            );
-        });
-    }
-    async function downloadCurrent() {
-        if (!srcImg) {
-            alert("先に画像を読み込んでね。");
+        const factor = scale.valueAsNumber;
+        const width = src.width * factor;
+        const height = src.height * factor;
+        meta.textContent = `入力 ${src.width} × ${src.height} px`;
+        if (!scale.validity.valid) {
+            error.textContent = "倍率には1以上の整数を入力してください。";
             return;
         }
-        const type = formatSel.value;
-        const sfx = type === "image/png" ? "png" : "webp";
-        const q = Number(qualityInput.value) || 0.95;
+        // 巨大な Canvas の確保を避ける。
+        if (Math.max(width, height) > 16384 || width * height > 33554432) {
+            error.textContent = "出力サイズが大きすぎます。倍率を下げるか、小さい画像を選んでください。";
+            return;
+        }
+        dst.width = width;
+        dst.height = height;
+        const ctx = dst.getContext("2d");
+        // Canvas のサイズ変更で描画設定が初期化されるため、毎回ここで補間を無効にする。
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(src, 0, 0, width, height);
+        dst.hidden = false;
+        meta.textContent += ` → 出力 ${width} × ${height} px（×${factor}）`;
+        download.disabled = false;
+    }
+
+    /**
+     * 画像を読み込んで入力用 Canvas に描画し、拡大プレビューを更新する。
+     * 連続で画像を選択した場合は、最後に選択した画像の結果だけを反映する。
+     *
+     * @param {File|undefined} input 選択、ドロップ、貼り付けで取得した画像。未指定の場合は何もしない。
+     * @returns {Promise<void>} 読み込み結果の処理が終わると完了する。
+     */
+    async function loadImage(input) {
+        if (!input) return;
+        const image = new Image();
+        pending = image;
+        download.disabled = true;
+        error.textContent = "";
+        meta.textContent = "読み込み中…";
+        const url = URL.createObjectURL(input);
         try {
-            const blob = await canvasToBlob(dstCanvas, type, q);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            const s = Math.floor(Number(scaleInput.value) || 1);
-            a.href = url;
-            a.download = `${fileName}_x${s}.${sfx}`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
-        } catch (e) {
-            console.error(e);
-            alert("エクスポートに失敗しました。");
+            image.src = url;
+            await image.decode();
+            if (pending !== image) return;
+            src.width = image.naturalWidth;
+            src.height = image.naturalHeight;
+            src.getContext("2d").drawImage(image, 0, 0);
+            src.hidden = false;
+            imageName = input.name.replace(/\.[^.]+$/, "") || "image";
+            byId("filename").textContent = input.name;
+            pending = null;
+            draw();
+        } catch {
+            if (pending !== image) return;
+            pending = null;
+            draw();
+            if (src.hidden) meta.textContent = "画像を選択してください。";
+            error.textContent = "画像を読み込めませんでした。別のファイルを選択してください。";
+        } finally {
+            URL.revokeObjectURL(url);
         }
     }
-    downloadBtn.addEventListener("click", downloadCurrent);
 
-    // 初期メッセージ
-    setStatus(0, 0, Number(scaleInput.value));
+    drop.addEventListener("click", () => file.click());
+    file.addEventListener("change", () => {
+        loadImage(file.files[0]);
+        // 同じファイルを再選択したときにも change イベントが発生するようにする。
+        file.value = "";
+    });
+    drop.addEventListener("dragover", event => {
+        event.preventDefault();
+        drop.classList.add("drag");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+    drop.addEventListener("drop", event => {
+        event.preventDefault();
+        drop.classList.remove("drag");
+        loadImage(event.dataTransfer.files[0]);
+    });
+    window.addEventListener("paste", event => {
+        const input = [...event.clipboardData.files].find(item => item.type.startsWith("image/"));
+        if (input) {
+            event.preventDefault();
+            loadImage(input);
+        }
+    });
+
+    scale.addEventListener("input", draw);
+    document.querySelectorAll("[data-scale]").forEach(button => {
+        button.addEventListener("click", () => {
+            scale.value = button.dataset.scale;
+            draw();
+        });
+    });
+    // 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。
+    byId("ichimatsuToggle").addEventListener("change", event => {
+        document.querySelectorAll(".preview").forEach(panel => {
+            panel.classList.toggle("ichimatsu", event.target.checked);
+        });
+    });
+
+    function syncQuality() {
+        quality.disabled = format.value !== "image/webp";
+    }
+    format.addEventListener("change", syncQuality);
+    syncQuality();
+
+    download.addEventListener("click", () => {
+        if (!quality.disabled && !quality.reportValidity()) return;
+        error.textContent = "";
+        const type = format.value;
+        const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
+        dst.toBlob(blob => {
+            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
+            if (!blob || blob.type !== type) {
+                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
+                return;
+            }
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+        }, type, quality.valueAsNumber);
+    });
 })();
