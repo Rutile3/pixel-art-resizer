@@ -14,6 +14,7 @@
     const quality = byId("quality");
     const download = byId("download");
     const meta = byId("meta");
+    const loadError = byId("loadError");
     const error = byId("error");
     let imageName = "";
     /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
@@ -56,9 +57,14 @@
 
     function showLoadError(message) {
         pending = null;
+        // 保持した画像と現在の倍率で保存可否を再判定し、出力側の警告も残す。
         draw();
-        if (src.hidden) meta.textContent = "画像を選択してください。";
-        error.textContent = message;
+        if (src.hidden) {
+            meta.textContent = "画像を選択してください。";
+        } else {
+            message += " 直前に読み込んだ画像を表示しています。保存対象は上記のファイルです。";
+        }
+        loadError.textContent = message;
     }
 
     /**
@@ -73,6 +79,7 @@
         const image = new Image();
         pending = image;
         download.disabled = true;
+        loadError.textContent = "";
         error.textContent = "";
         meta.textContent = "読み込み中…";
         const url = URL.createObjectURL(input);
@@ -81,7 +88,7 @@
             await image.decode();
             if (pending !== image) return;
             if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_INPUT_SIZE) {
-                showLoadError(`幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
+                showLoadError(`入力画像が大きすぎます。幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
                 return;
             }
             src.width = image.naturalWidth;
@@ -94,7 +101,7 @@
             draw();
         } catch {
             if (pending !== image) return;
-            showLoadError("画像を読み込めませんでした。別のファイルを選択してください。");
+            showLoadError("画像を読み込めませんでした。ファイルの形式や破損の有無を確認し、別の画像を選んでください。");
         } finally {
             URL.revokeObjectURL(url);
         }
