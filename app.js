@@ -1,6 +1,8 @@
 "use strict";
 
 (() => {
+    const MAX_INPUT_SIZE = 2048;
+
     const byId = id => document.getElementById(id);
     const file = byId("file");
     const drop = byId("drop");
@@ -51,6 +53,13 @@
         download.disabled = false;
     }
 
+    function showLoadError(message) {
+        pending = null;
+        draw();
+        if (src.hidden) meta.textContent = "画像を選択してください。";
+        error.textContent = message;
+    }
+
     /**
      * 画像を読み込んで入力用 Canvas に描画し、拡大プレビューを更新する。
      * 連続で画像を選択した場合は、最後に選択した画像の結果だけを反映する。
@@ -70,6 +79,10 @@
             image.src = url;
             await image.decode();
             if (pending !== image) return;
+            if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_INPUT_SIZE) {
+                showLoadError(`幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
+                return;
+            }
             src.width = image.naturalWidth;
             src.height = image.naturalHeight;
             src.getContext("2d").drawImage(image, 0, 0);
@@ -80,10 +93,7 @@
             draw();
         } catch {
             if (pending !== image) return;
-            pending = null;
-            draw();
-            if (src.hidden) meta.textContent = "画像を選択してください。";
-            error.textContent = "画像を読み込めませんでした。別のファイルを選択してください。";
+            showLoadError("画像を読み込めませんでした。別のファイルを選択してください。");
         } finally {
             URL.revokeObjectURL(url);
         }
