@@ -14,6 +14,7 @@
     const format = byId("format");
     const quality = byId("quality");
     const download = byId("download");
+    const ichimatsuToggle = byId("ichimatsuToggle");
     const meta = byId("meta");
     const loadError = byId("loadError");
     const error = byId("error");
@@ -125,6 +126,13 @@
         }
     }
 
+    /** 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。 */
+    function syncCheckerboard() {
+        document.querySelectorAll(".preview").forEach(panel => {
+            panel.classList.toggle("ichimatsu", ichimatsuToggle.checked);
+        });
+    }
+
     function syncQuality() {
         quality.disabled = format.value !== "image/webp";
     }
@@ -181,16 +189,11 @@
             updatePreview();
         });
     });
-    // 保存画像の透明部分を保つため、市松模様はプレビュー枠の背景にだけ表示する。
-    byId("ichimatsuToggle").addEventListener("change", event => {
-        document.querySelectorAll(".preview").forEach(panel => {
-            panel.classList.toggle("ichimatsu", event.target.checked);
-        });
-    });
-
+    ichimatsuToggle.addEventListener("change", syncCheckerboard);
     format.addEventListener("change", syncQuality);
     download.addEventListener("click", downloadImage);
 
-    // 初期表示を選択中の出力形式に合わせる。
+    // 初期表示を各設定の状態に合わせる。
+    syncCheckerboard();
     syncQuality();
 })();
