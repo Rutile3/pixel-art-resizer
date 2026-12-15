@@ -3,6 +3,7 @@
 (() => {
     const MAX_INPUT_SIZE = 2048;
     const MAX_OUTPUT_SIZE = 4096;
+    const DOWNLOAD_URL_REVOKE_DELAY_MS = 1500;
 
     const byId = id => document.getElementById(id);
     const file = byId("file");
@@ -124,6 +125,31 @@
         }
     }
 
+    function syncQuality() {
+        quality.disabled = format.value !== "image/webp";
+    }
+
+    /** 出力画像を保存する。変換中に設定が変わっても保存名と形式が一致するようにする。 */
+    function downloadImage() {
+        if (!quality.disabled && !quality.reportValidity()) return;
+        error.textContent = "";
+        const type = format.value;
+        const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
+        dst.toBlob(blob => {
+            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
+            if (!blob || blob.type !== type) {
+                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
+                return;
+            }
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_REVOKE_DELAY_MS);
+        }, type, quality.valueAsNumber);
+    }
+
+    // イベント登録
     drop.addEventListener("click", () => file.click());
     file.addEventListener("change", () => {
         loadImage(file.files[0]);
@@ -162,28 +188,9 @@
         });
     });
 
-    function syncQuality() {
-        quality.disabled = format.value !== "image/webp";
-    }
     format.addEventListener("change", syncQuality);
-    syncQuality();
+    download.addEventListener("click", downloadImage);
 
-    download.addEventListener("click", () => {
-        if (!quality.disabled && !quality.reportValidity()) return;
-        error.textContent = "";
-        const type = format.value;
-        const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
-        dst.toBlob(blob => {
-            // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
-            if (!blob || blob.type !== type) {
-                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
-                return;
-            }
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(blob);
-            link.download = name;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 1500);
-        }, type, quality.valueAsNumber);
-    });
+    // 初期表示を選択中の出力形式に合わせる。
+    syncQuality();
 })();
