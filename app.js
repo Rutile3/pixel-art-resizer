@@ -53,11 +53,15 @@
         ctx.drawImage(src, 0, 0, width, height);
     }
 
+    function syncDownloadButton() {
+        download.disabled = pending !== null || dst.hidden;
+    }
+
     /** 出力をいったん無効にし、有効なプレビューを描画できた場合だけ保存を許可する。 */
     function updatePreview() {
         error.textContent = "";
-        download.disabled = true;
         dst.hidden = true;
+        syncDownloadButton();
         dst.width = 0;
         if (src.hidden || pending) return;
 
@@ -72,7 +76,7 @@
         drawPreview(width, height);
         dst.hidden = false;
         meta.textContent += ` → 出力 ${width} × ${height} px（×${factor}）`;
-        download.disabled = false;
+        syncDownloadButton();
     }
 
     function showLoadError(message) {
@@ -98,7 +102,7 @@
         if (!input) return;
         const image = new Image();
         pending = image;
-        download.disabled = true;
+        syncDownloadButton();
         loadError.textContent = "";
         error.textContent = "";
         meta.textContent = "読み込み中…";
@@ -201,4 +205,5 @@
     // 初期表示を各設定の状態に合わせる。
     syncPreviewSettings();
     syncQuality();
+    syncDownloadButton();
 })();
