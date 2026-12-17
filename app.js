@@ -156,12 +156,17 @@
             image.src = url;
             await image.decode();
             if (pending !== image) return;
-            if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_INPUT_SIZE) {
+            const { naturalWidth: width, naturalHeight: height } = image;
+            if (width < 1 || height < 1) {
+                showLoadError("画像の寸法が不正です。幅と高さがそれぞれ 1 px 以上の画像を選んでください。");
+                return;
+            }
+            if (Math.max(width, height) > MAX_INPUT_SIZE) {
                 showLoadError(`入力画像が大きすぎます。幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
                 return;
             }
-            src.width = image.naturalWidth;
-            src.height = image.naturalHeight;
+            src.width = width;
+            src.height = height;
             src.getContext("2d").drawImage(image, 0, 0);
             src.hidden = false;
             imageName = input.name.replace(/\.[^.]+$/, "") || "image";
