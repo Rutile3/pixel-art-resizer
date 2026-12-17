@@ -4,6 +4,12 @@
     const MAX_INPUT_SIZE = 2048;
     const MAX_OUTPUT_SIZE = 4096;
     const DOWNLOAD_URL_REVOKE_DELAY_MS = 1500;
+    const DOWNLOAD_COMPLETE_DELAY_MS = 500;
+    const DOWNLOAD_STATE = {
+        IDLE: { label: "ダウンロード", disabled: false },
+        DOWNLOADING: { label: "ダウンロード中…", disabled: true },
+        COMPLETED: { label: "ダウンロード完了", disabled: true },
+    };
 
     const byId = id => document.getElementById(id);
     const file = byId("file");
@@ -22,6 +28,10 @@
     let imageName = "";
     /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
     let pending = null;
+    /** 変換中と要求完了後の待機中は、プレビューが更新されても再押下を禁止する。 */
+    let downloadState = DOWNLOAD_STATE.IDLE;
+    /** 保存開始後に画像や出力設定が変わったかを判定するための更新番号。 */
+    let outputRevision = 0;
 
     /**
      * 入力寸法と倍率から、出力寸法または保存できない理由を返す。
@@ -53,11 +63,28 @@
         ctx.drawImage(src, 0, 0, width, height);
     }
 
+    /** 保存処理の状態と現在のプレビューの有効性をボタンに反映する。 */
+    function syncDownloadButton() {
+        download.disabled = downloadState.disabled || pending !== null || dst.hidden;
+        download.textContent = downloadState.label;
+    }
+
+    /** 古い保存結果による警告の上書きを防ぎ、前の出力に対するエラーを消す。 */
+    function markOutputChanged() {
+        outputRevision++;
+        error.textContent = "";
+    }
+
+    /** 形式や品質の変更では、倍率や寸法の警告を維持する。 */
+    function onEncodingChange() {
+        if (!dst.hidden) markOutputChanged();
+    }
+
     /** 出力をいったん無効にし、有効なプレビューを描画できた場合だけ保存を許可する。 */
     function updatePreview() {
-        error.textContent = "";
-        download.disabled = true;
+        markOutputChanged();
         dst.hidden = true;
+        syncDownloadButton();
         dst.width = 0;
         if (src.hidden || pending) return;
 
@@ -72,7 +99,7 @@
         drawPreview(width, height);
         dst.hidden = false;
         meta.textContent += ` → 出力 ${width} × ${height} px（×${factor}）`;
-        download.disabled = false;
+        syncDownloadButton();
     }
 
     function showLoadError(message) {
@@ -98,9 +125,9 @@
         if (!input) return;
         const image = new Image();
         pending = image;
-        download.disabled = true;
+        markOutputChanged();
+        syncDownloadButton();
         loadError.textContent = "";
-        error.textContent = "";
         meta.textContent = "読み込み中…";
         const url = URL.createObjectURL(input);
         try {
@@ -139,24 +166,43 @@
         quality.disabled = format.value !== "image/webp";
     }
 
-    /** 出力画像を保存する。変換中に設定が変わっても保存名と形式が一致するようにする。 */
-    function downloadImage() {
+    /**
+     * 開始時点の画像と設定でダウンロードを要求し、成功時のみ完了表示を待つ。
+     * @returns {Promise<void>} ボタンの状態を再判定した時点で完了する。
+     */
+    async function downloadImage() {
+        if (download.disabled) return;
         if (!quality.disabled && !quality.reportValidity()) return;
+        downloadState = DOWNLOAD_STATE.DOWNLOADING;
+        syncDownloadButton();
         error.textContent = "";
+        const revision = outputRevision;
         const type = format.value;
         const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
-        dst.toBlob(blob => {
+        try {
+            // toBlob は呼び出し時点の画素を使うため、変換中もプレビューを更新できる。
+            const blob = await new Promise(resolve => dst.toBlob(resolve, type, quality.valueAsNumber));
             // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
             if (!blob || blob.type !== type) {
-                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
-                return;
+                throw new Error("指定形式で画像を生成できませんでした。");
             }
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
             link.download = name;
-            link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_REVOKE_DELAY_MS);
-        }, type, quality.valueAsNumber);
+            link.click();
+            // ブラウザへのダウンロード要求後も、完了表示中は再押下を防ぐ。
+            downloadState = DOWNLOAD_STATE.COMPLETED;
+            syncDownloadButton();
+            await new Promise(resolve => setTimeout(resolve, DOWNLOAD_COMPLETE_DELAY_MS));
+        } catch {
+            if (revision === outputRevision) {
+                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
+            }
+        } finally {
+            downloadState = DOWNLOAD_STATE.IDLE;
+            syncDownloadButton();
+        }
     }
 
     // イベント登録
@@ -196,9 +242,12 @@
         option.addEventListener("change", syncPreviewSettings);
     });
     format.addEventListener("change", syncQuality);
+    format.addEventListener("change", onEncodingChange);
+    quality.addEventListener("input", onEncodingChange);
     download.addEventListener("click", downloadImage);
 
     // 初期表示を各設定の状態に合わせる。
     syncPreviewSettings();
     syncQuality();
+    syncDownloadButton();
 })();

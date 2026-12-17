@@ -29,6 +29,71 @@
 3. 倍率を変え、別の画像を選んでから元の画像を読み直しても、オフのままであることを確認します。
 4. オンに戻し、両方の模様が再表示されることを確認します。PNG と WebP で保存し、それぞれ開き直して背景をオフにし、模様が画像に残っていないことを確認します。
 
+### 保存中の操作と失敗後の再試行
+
+まず通常の状態で小さな画像を読み込み、「ダウンロード」をダブルクリックします。ダウンロードは1回だけ始まり、「ダウンロード完了」が約500ミリ秒表示されてから再び押せることを確認します。完了表示はブラウザへの要求時点を示します。
+
+保存処理が短時間で終わる場合は、開発者ツールのコンソールで次のコードを実行します。画像の変換は通常どおり行い、結果をアプリに渡す時点だけを5秒遅らせます。ページを再読み込みすると元に戻ります。
+
+```javascript
+const canvas = document.getElementById("dst");
+const encode = canvas.toBlob.bind(canvas);
+canvas.toBlob = (done, type, quality) => {
+    encode(blob => setTimeout(() => done(blob), 5000), type, quality);
+};
+```
+
+1. `pixel-art-16x16.png` を4倍・PNGで保存します。「ダウンロード中…」の間と、その後の「ダウンロード完了」の約500ミリ秒間はボタンが無効で、連打してもダウンロードが1回だけ始まることを確認します。
+2. もう一度保存し、待ち時間中に画像を `pixel-art-32x32.png`、倍率を3倍、形式を WebP に変更します。今回の保存結果が `pixel-art-16x16_x4.png`（64 × 64）、ボタンが戻ってから再度保存した結果が `pixel-art-32x32_x3.webp`（96 × 96）になることを確認します。
+3. 同じコンソールで `canvas.toBlob = done => setTimeout(() => done(null), 5000);` を実行して保存します。失敗の案内が表示され、「ダウンロード完了」を挟まずに再び押せることを確認します。
+4. 再度保存し、待ち時間中に倍率を 999 に変更します。5秒後も出力上限の警告が残り、保存できないことを確認します。
+5. 形式を PNG に切り替えても上限の警告が残ることを確認します。倍率を2倍に下げ、`canvas.toBlob = () => { throw new Error("テスト用の例外"); };` を実行して保存します。失敗の案内が表示され、完了表示を挟まずボタンが再び押せることを確認します。
+6. `canvas.toBlob = encode;` で元の処理に戻し、正常に保存できることを確認します。
+
+### 完了表示中の入力変更
+
+ページを再読み込みし、`pixel-art-16x16.png` を読み込みます。次のコードをコンソールで実行すると、完了表示に切り替わった瞬間に指定の操作を1回だけ実行できます。
+
+```javascript
+function onDownloadComplete(action) {
+    const button = document.getElementById("download");
+    const observer = new MutationObserver(() => {
+        if (button.textContent !== "ダウンロード完了") return;
+        observer.disconnect();
+        action();
+    });
+    observer.observe(button, { childList: true });
+}
+```
+
+1. 次のコードを実行して保存します。完了表示が終わっても倍率の警告とボタンの無効状態が維持されることを確認し、倍率を4倍に戻します。
+
+    ```javascript
+    onDownloadComplete(() => {
+        const scale = document.getElementById("scale");
+        scale.value = 999;
+        scale.dispatchEvent(new Event("input"));
+    });
+    ```
+
+2. 次のコードを実行して保存します。完了表示中に現在の入力画像を再読み込みし、デコード結果の反映を2秒遅らせます。ボタンの表示が「ダウンロード」に戻っても読み込み中は押せず、読み込みが終わると押せることを確認します。確認後はページを再読み込みします。
+
+    ```javascript
+    onDownloadComplete(() => {
+        const decode = Image.prototype.decode;
+        Image.prototype.decode = async function () {
+            Image.prototype.decode = decode;
+            await decode.call(this);
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        };
+        document.getElementById("src").toBlob(blob => {
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(new File([blob], "reload.png", { type: "image/png" }));
+            document.getElementById("drop").dispatchEvent(new DragEvent("drop", { dataTransfer }));
+        });
+    });
+    ```
+
 ## 境界値（[boundary](fixtures/boundary/)）
 
 | ファイル | 操作と期待結果 |
