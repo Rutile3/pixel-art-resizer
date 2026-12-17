@@ -114,6 +114,17 @@
         loadError.textContent = message;
     }
 
+    /** 拡張子や MIME タイプだけに頼らず、対応する4形式の識別子を先頭12バイトで確認する。 */
+    async function hasSupportedHeader(input) {
+        const bytes = new Uint8Array(await input.slice(0, 12).arrayBuffer());
+        const header = String.fromCharCode(...bytes);
+        return header.startsWith("\x89PNG\r\n\x1a\n")
+            || header.startsWith("\xff\xd8\xff")
+            || header.startsWith("GIF87a")
+            || header.startsWith("GIF89a")
+            || (header.startsWith("RIFF") && header.slice(8) === "WEBP");
+    }
+
     /**
      * 画像を読み込んで入力用 Canvas に描画し、拡大プレビューを更新する。
      * 連続で画像を選択した場合は、最後に選択した画像の結果だけを反映する。
@@ -129,17 +140,33 @@
         syncDownloadButton();
         loadError.textContent = "";
         meta.textContent = "読み込み中…";
-        const url = URL.createObjectURL(input);
+        let url;
         try {
+            const supported = await hasSupportedHeader(input);
+            if (pending !== image) return;
+            if (!input.size) {
+                showLoadError("ファイルが空です。画像データのあるファイルを選んでください。");
+                return;
+            }
+            if (!supported) {
+                showLoadError("対応形式を確認できません。PNG・JPEG・WebP・GIF の画像を選んでください。");
+                return;
+            }
+            url = URL.createObjectURL(input);
             image.src = url;
             await image.decode();
             if (pending !== image) return;
-            if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_INPUT_SIZE) {
+            const { naturalWidth: width, naturalHeight: height } = image;
+            if (width < 1 || height < 1) {
+                showLoadError("画像の寸法が不正です。幅と高さがそれぞれ 1 px 以上の画像を選んでください。");
+                return;
+            }
+            if (Math.max(width, height) > MAX_INPUT_SIZE) {
                 showLoadError(`入力画像が大きすぎます。幅と高さがそれぞれ ${MAX_INPUT_SIZE.toLocaleString("ja-JP")} px 以下の画像を選んでください。`);
                 return;
             }
-            src.width = image.naturalWidth;
-            src.height = image.naturalHeight;
+            src.width = width;
+            src.height = height;
             src.getContext("2d").drawImage(image, 0, 0);
             src.hidden = false;
             imageName = input.name.replace(/\.[^.]+$/, "") || "image";
@@ -148,9 +175,9 @@
             updatePreview();
         } catch {
             if (pending !== image) return;
-            showLoadError("画像を読み込めませんでした。ファイルの形式や破損の有無を確認し、別の画像を選んでください。");
+            showLoadError("画像を読み込めませんでした。ファイルが破損していないか確認し、別の画像を選んでください。");
         } finally {
-            URL.revokeObjectURL(url);
+            if (url) URL.revokeObjectURL(url);
         }
     }
 
@@ -223,7 +250,8 @@
         loadImage(event.dataTransfer.files[0]);
     });
     window.addEventListener("paste", event => {
-        const input = [...event.clipboardData.files].find(item => item.type.startsWith("image/"));
+        const files = [...event.clipboardData.files];
+        const input = files.find(item => item.type.startsWith("image/") || !item.type);
         if (input) {
             event.preventDefault();
             loadImage(input);
