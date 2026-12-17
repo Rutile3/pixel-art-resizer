@@ -14,6 +14,7 @@
     const format = byId("format");
     const quality = byId("quality");
     const download = byId("download");
+    const downloadLabel = download.textContent;
     const ichimatsuToggle = byId("ichimatsuToggle");
     const fitPreview = byId("fitPreview");
     const meta = byId("meta");
@@ -22,6 +23,8 @@
     let imageName = "";
     /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
     let pending = null;
+    let isSaving = false;
+    let outputRevision = 0;
 
     /**
      * 入力寸法と倍率から、出力寸法または保存できない理由を返す。
@@ -54,11 +57,19 @@
     }
 
     function syncDownloadButton() {
-        download.disabled = pending !== null || dst.hidden;
+        download.disabled = isSaving || pending !== null || dst.hidden;
+        download.textContent = isSaving ? "保存中…" : downloadLabel;
+    }
+
+    // 保存開始後に入力や設定が変わった場合、以前の保存エラーで現在の警告を上書きしない。
+    function markOutputChanged() {
+        outputRevision++;
+        if (!dst.hidden) error.textContent = "";
     }
 
     /** 出力をいったん無効にし、有効なプレビューを描画できた場合だけ保存を許可する。 */
     function updatePreview() {
+        markOutputChanged();
         error.textContent = "";
         dst.hidden = true;
         syncDownloadButton();
@@ -102,6 +113,7 @@
         if (!input) return;
         const image = new Image();
         pending = image;
+        markOutputChanged();
         syncDownloadButton();
         loadError.textContent = "";
         error.textContent = "";
@@ -144,23 +156,35 @@
     }
 
     /** 出力画像を保存する。変換中に設定が変わっても保存名と形式が一致するようにする。 */
-    function downloadImage() {
+    async function downloadImage() {
+        if (download.disabled) return;
         if (!quality.disabled && !quality.reportValidity()) return;
+        isSaving = true;
+        syncDownloadButton();
         error.textContent = "";
+        const revision = outputRevision;
         const type = format.value;
         const name = `${imageName}_x${scale.valueAsNumber}.${type.split("/")[1]}`;
-        dst.toBlob(blob => {
+        try {
+            // toBlob は呼び出し時点の画素を使うため、変換中もプレビューを更新できる。
+            const blob = await new Promise(resolve => dst.toBlob(resolve, type, quality.valueAsNumber));
             // 指定形式が未対応の場合、ブラウザが代わりに PNG を返すことがある。
             if (!blob || blob.type !== type) {
-                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
-                return;
+                throw new Error("指定形式で画像を生成できませんでした。");
             }
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
             link.download = name;
-            link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_REVOKE_DELAY_MS);
-        }, type, quality.valueAsNumber);
+            link.click();
+        } catch {
+            if (revision === outputRevision) {
+                error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
+            }
+        } finally {
+            isSaving = false;
+            syncDownloadButton();
+        }
     }
 
     // イベント登録
@@ -200,6 +224,8 @@
         option.addEventListener("change", syncPreviewSettings);
     });
     format.addEventListener("change", syncQuality);
+    format.addEventListener("change", markOutputChanged);
+    quality.addEventListener("input", markOutputChanged);
     download.addEventListener("click", downloadImage);
 
     // 初期表示を各設定の状態に合わせる。
