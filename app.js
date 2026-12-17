@@ -4,6 +4,7 @@
     const MAX_INPUT_SIZE = 2048;
     const MAX_OUTPUT_SIZE = 4096;
     const DOWNLOAD_URL_REVOKE_DELAY_MS = 1500;
+    const DOWNLOAD_COMPLETE_DELAY_MS = 500;
 
     const byId = id => document.getElementById(id);
     const file = byId("file");
@@ -14,7 +15,11 @@
     const format = byId("format");
     const quality = byId("quality");
     const download = byId("download");
-    const downloadLabel = download.textContent;
+    const DOWNLOAD_STATE = {
+        IDLE: download.textContent,
+        DOWNLOADING: "ダウンロード中…",
+        COMPLETED: "ダウンロード完了",
+    };
     const ichimatsuToggle = byId("ichimatsuToggle");
     const fitPreview = byId("fitPreview");
     const meta = byId("meta");
@@ -23,7 +28,7 @@
     let imageName = "";
     /** @type {HTMLImageElement|null} 最後に読み込みを開始した画像。読み込み完了後は null。 */
     let pending = null;
-    let isSaving = false;
+    let downloadState = DOWNLOAD_STATE.IDLE;
     let outputRevision = 0;
 
     /**
@@ -57,8 +62,8 @@
     }
 
     function syncDownloadButton() {
-        download.disabled = isSaving || pending !== null || dst.hidden;
-        download.textContent = isSaving ? "保存中…" : downloadLabel;
+        download.disabled = downloadState !== DOWNLOAD_STATE.IDLE || pending !== null || dst.hidden;
+        download.textContent = downloadState;
     }
 
     // 保存開始後に入力や設定が変わった場合、以前の保存エラーで現在の警告を上書きしない。
@@ -159,7 +164,7 @@
     async function downloadImage() {
         if (download.disabled) return;
         if (!quality.disabled && !quality.reportValidity()) return;
-        isSaving = true;
+        downloadState = DOWNLOAD_STATE.DOWNLOADING;
         syncDownloadButton();
         error.textContent = "";
         const revision = outputRevision;
@@ -177,12 +182,16 @@
             link.download = name;
             setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_REVOKE_DELAY_MS);
             link.click();
+            // ブラウザへのダウンロード要求後も、完了表示中は再押下を防ぐ。
+            downloadState = DOWNLOAD_STATE.COMPLETED;
+            syncDownloadButton();
+            await new Promise(resolve => setTimeout(resolve, DOWNLOAD_COMPLETE_DELAY_MS));
         } catch {
             if (revision === outputRevision) {
                 error.textContent = "画像を保存できませんでした。出力形式や倍率を変更してください。";
             }
         } finally {
-            isSaving = false;
+            downloadState = DOWNLOAD_STATE.IDLE;
             syncDownloadButton();
         }
     }
